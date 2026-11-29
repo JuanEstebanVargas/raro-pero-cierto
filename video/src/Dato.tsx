@@ -188,7 +188,7 @@ const Subtitulos: React.FC<{palabras: Palabra[]}> = ({palabras}) => {
       <div style={{transform: `scale(${pop})`, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0 30px', maxWidth: 1020}}>
         {actual.map((p, i) => {
           const activa = i === iActiva;
-          const k = interpolate(t - p.s, [0, 0.08], [1, 1.14], clamp);
+          const k = interpolate(t - p.s, [0, 0.06, 0.14], [1, 1.12, 1.04], clamp);
           return (
             <span
               key={i}
@@ -199,6 +199,7 @@ const Subtitulos: React.FC<{palabras: Palabra[]}> = ({palabras}) => {
                 textTransform: 'uppercase',
                 color: activa ? C.amarillo : C.blanco,
                 transform: activa ? `scale(${k}) rotate(-2deg)` : 'none',
+                margin: activa ? '0 14px' : 0, // deja aire para que la palabra crecida no pise a sus vecinas
                 ...contorno(14),
               }}
             >
