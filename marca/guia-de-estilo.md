@@ -37,7 +37,11 @@
 
 ## Visual
 
-- Paleta en `video/src/marca.ts`: papel `#F3ECDF`, tinta `#1D1A2B`, amarillo `#FFC531`, magenta `#E5426F`, turquesa `#1FA3A0`. Colores de apoyo permitidos en SVG: rosa piel `#F28C8C`, verde menta `#9BE3C4`, azul cielo `#8EC5FF`, marrón `#B07A4F`.
+- Paleta en `video/src/marca.ts`: tinta `#1D1A2B`, amarillo `#FFC531`, magenta `#E5426F`, turquesa `#1FA3A0`, blanco. Colores de apoyo permitidos en SVG: rosa piel `#F28C8C`, verde menta `#9BE3C4`, azul cielo `#8EC5FF`, marrón `#B07A4F`.
+- Fondo: degradado vibrante y en movimiento según el pilar (CUERPO coral→naranja, ANIMALES verde→azul, ESPACIO violeta→fucsia, HISTORIA naranja→púrpura, CIENCIA cian→violeta, MENTE lila→rosa, MITO rojo→ámbar), con manchas de luz y chispas.
+- Texto en pantalla estilo "pegatina": blanco (o amarillo para lo destacado) con contorno grueso de tinta y sombra dura. Se lee sin sonido y sobre cualquier color.
+- Las ilustraciones SVG van sobre una tarjeta blanca con borde de tinta y se mueven con efecto Ken Burns (zoom y paneo lentos): diséñalas con fondo transparente o blanco.
+- Movimiento: cada escena entra y sale con una variante distinta (deslizar, saltar, girar) y entre escenas cruza un barrido diagonal amarillo. Las cifras cuentan hacia arriba con rayos girando detrás; el cierre es un sello con temblor y confeti.
 - Ilustración plana, contorno de tinta de 12 a 16 px, esquinas redondeadas, sin degradados ni sombras.
 - Personajes y objetos con cara simple (dos puntos y una curva) cuando ayude a la emoción.
 - Una idea por escena. Texto dentro del SVG: máximo 4 palabras por rótulo, en mayúsculas, Montserrat 900.

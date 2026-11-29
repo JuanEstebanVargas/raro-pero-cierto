@@ -7,7 +7,7 @@ if [ ! -d .venv ]; then python3 -m venv .venv; fi
 pip install -q -r requirements.txt
 (cd video && npm ci --silent --no-audit --no-fund)
 python - <<'PY'
-from scripts.producir import asegurar_modelos
+from scripts.voz import asegurar_modelos
 asegurar_modelos()
 PY
 echo "Entorno listo"

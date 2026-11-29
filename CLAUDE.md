@@ -1,6 +1,6 @@
 # Raro Pero Cierto — fábrica de reels de datos curiosos
 
-Cuenta de Instagram que publica **un dato curioso verificado al día** en un reel vertical de 20 a 45 s, animado con código (SVG + Remotion), con voz sintética local (Kokoro) y subtítulos karaoke. Presupuesto: solo Claude Pro; todo lo demás es software gratuito.
+Cuenta de Instagram que publica **un dato curioso verificado al día** en un reel vertical de 20 a 45 s, animado con código (SVG + Remotion), con voz neuronal gratuita (edge-tts; Kokoro local de respaldo) y subtítulos karaoke. Presupuesto: solo Claude Pro; todo lo demás es software gratuito.
 
 ## Reglas que no se rompen
 
@@ -9,7 +9,7 @@ Cuenta de Instagram que publica **un dato curioso verificado al día** en un ree
 3. **Nada de consejo médico, dosis ni promesas de salud.** Hablamos de cómo funciona algo, nunca de qué debe hacer alguien.
 4. **Originalidad.** Nunca copiar guion, imágenes ni estructura literal de otra cuenta. Se toman temas y formatos, no contenido.
 5. **Publicación automática con ventana de veto.** Solo se publica lo que el control de calidad marca `Resultado: APROBADO`. Juanes puede frenar un video creando `salida/<id>/NO_PUBLICAR` antes de las 18:00 de Bogotá.
-6. **Voz:** voz sintética fija (`em_alex`, velocidad 1.12). Nunca clonar ni imitar la voz de una persona real.
+6. **Voz:** voz sintética fija (`es-MX-JorgeNeural`, velocidad 1.06, tono +2 Hz; se puede cambiar con la variable `RPC_VOZ`). Si no hay red, `scripts/voz.py` cae a Kokoro (`em_alex`). Nunca clonar ni imitar la voz de una persona real.
 
 ## Flujo diario (skill `dato-diario`)
 
@@ -36,7 +36,8 @@ Cuenta de Instagram que publica **un dato curioso verificado al día** en un ree
 - `ideas/backlog.json` — ideas con estado y puntuación. Estados: `entrante`, `puntuada`, `verificada`, `descartada`, `guionizada`, `producida`, `publicada`.
 - `ideas/publicados.json` — historial para no repetir temas.
 - `fichas/` — verificación con fuentes. `guiones/` — guion + escenas. `salida/` — video final, portada, texto.
-- `video/` — proyecto Remotion (plantilla `src/Dato.tsx`, colores en `src/marca.ts`).
+- `video/` — proyecto Remotion (plantilla `src/Dato.tsx`, colores y degradado por tema en `src/marca.ts`).
+- `scripts/voz.py` — motor de voz (edge-tts con tiempos reales por palabra, Kokoro de respaldo, acabado de audio).
 - `scripts/preparar.sh` — instala dependencias (ejecutar primero en un entorno nuevo).
 
 ## Comandos

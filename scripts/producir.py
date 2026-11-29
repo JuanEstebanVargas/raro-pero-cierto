@@ -3,7 +3,7 @@
 
 Uso:  python scripts/producir.py guiones/<id>.json
 
-Pasos: voz (Kokoro, local y gratis) -> tiempos de palabras -> render Remotion
+Pasos: voz neuronal (edge-tts, gratis; Kokoro de respaldo) -> tiempos de palabras -> render Remotion
 -> portada -> normalizacion con FFmpeg -> salida/<id>/
 """
 import json
@@ -16,10 +16,17 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from voz import (  # noqa: E402
+    TONO_DEFECTO, VELOCIDAD_DEFECTO, VOZ_DEFECTO, asegurar_modelos, es_kokoro, pulir, sintetizar,
+)
+
 RAIZ = Path(__file__).resolve().parent.parent
 VIDEO = RAIZ / "video"
-MODELOS = RAIZ / "modelos"
-PAUSA = 0.28  # segundos de silencio entre bloques
+PAUSA = 0.24  # silencio normal entre bloques
+PAUSA_GANCHO = 0.38  # respiro tras el gancho: deja que el dato "caiga"
+PAUSA_PREGUNTA = 0.5  # tras una pregunta, el espectador piensa la respuesta
+PAUSA_REMATE = 0.45  # suspense antes del remate final
 COLA_CIERRE = 1.2  # segundos extra para que el sello final respire
 
 
@@ -33,13 +40,26 @@ def navegador() -> str | None:
     return None  # Remotion descargara su propio navegador
 
 
-def asegurar_modelos():
-    MODELOS.mkdir(exist_ok=True)
-    base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-    for f in ["kokoro-v1.0.onnx", "voices-v1.0.bin"]:
-        if not (MODELOS / f).exists():
-            print(f"Descargando {f}...")
-            subprocess.run(["curl", "-sSL", "-o", str(MODELOS / f), base + f], check=True)
+def pausa_tras(i: int, bloques: list) -> float:
+    b = bloques[i]
+    if "pausa" in b:
+        return float(b["pausa"])
+    texto = b["narracion"].strip()
+    if texto.endswith("?"):
+        return PAUSA_PREGUNTA
+    if i == 0:
+        return PAUSA_GANCHO
+    if i == len(bloques) - 2 or (i + 1 < len(bloques) and bloques[i + 1]["escena"]["tipo"] == "cierre"):
+        return PAUSA_REMATE
+    return PAUSA
+
+
+def palabras_con_marcas(texto: str, inicio: float, marcas, dur: float):
+    """Usa los tiempos reales que devuelve la voz neuronal si casan con el texto."""
+    palabras = texto.split()
+    if not marcas or len(marcas) != len(palabras):
+        return tiempos_palabras(texto, inicio, dur)
+    return [{"w": w, "s": round(inicio + s, 3), "e": round(inicio + e, 3)} for w, (s, e) in zip(palabras, marcas)]
 
 
 def tiempos_palabras(texto: str, inicio: float, dur: float):
@@ -65,35 +85,41 @@ def main(ruta_guion: str):
     publico = VIDEO / "public" / gid
     publico.mkdir(parents=True, exist_ok=True)
 
-    asegurar_modelos()
-    from kokoro_onnx import Kokoro
-
-    k = Kokoro(str(MODELOS / "kokoro-v1.0.onnx"), str(MODELOS / "voices-v1.0.bin"))
-    voz = g.get("voz", "em_alex")
-    vel = g.get("velocidad", 1.12)
+    voz = os.environ.get("RPC_VOZ") or g.get("voz") or VOZ_DEFECTO
+    if g.get("voz") == "em_alex" and not os.environ.get("RPC_VOZ"):
+        voz = VOZ_DEFECTO  # guiones antiguos: pasar a la voz neuronal
+    vel = float(g.get("velocidad", VELOCIDAD_DEFECTO))
+    if voz != g.get("voz") and vel > 1.08:
+        vel = VELOCIDAD_DEFECTO  # 1,12 era para Kokoro; en voz neuronal suena atropellado
+    tono = int(g.get("tono", TONO_DEFECTO))
+    if es_kokoro(voz):
+        asegurar_modelos()
+    print(f"Voz: {voz}  velocidad {vel}  tono {tono:+d} Hz")
 
     audio, palabras, escenas = [], [], []
     t = 0.25
     sr = 24000
     audio.append(np.zeros(int(sr * t), dtype=np.float32))
-    for i, b in enumerate(g["bloques"]):
+    bloques = g["bloques"]
+    for i, b in enumerate(bloques):
         texto = b["narracion"].strip()
-        muestras, sr = k.create(texto, voice=voz, speed=vel, lang="es")
+        muestras, sr, marcas = sintetizar(texto, voz, vel, tono)
         dur = len(muestras) / sr
-        palabras += tiempos_palabras(texto, t, dur)
+        palabras += palabras_con_marcas(texto, t, marcas, dur)
+        pausa = pausa_tras(i, bloques)
         esc = dict(b["escena"])
         esc["inicio"] = round(max(0, t - (0.1 if i else 0)), 3)
-        fin = t + dur + PAUSA
+        fin = t + dur + pausa
         if esc["tipo"] == "cierre":
             fin += COLA_CIERRE
         esc["fin"] = round(fin, 3)
         escenas.append(esc)
         audio.append(muestras.astype(np.float32))
-        audio.append(np.zeros(int(sr * PAUSA), dtype=np.float32))
-        t = fin if esc["tipo"] != "cierre" else t + dur + PAUSA
+        audio.append(np.zeros(int(sr * pausa), dtype=np.float32))
+        t = fin if esc["tipo"] != "cierre" else t + dur + pausa
     duracion = escenas[-1]["fin"]
     pista = np.concatenate(audio)
-    pista = pista / max(1e-6, np.abs(pista).max()) * 0.9
+    pista = pulir(pista, sr)
     sf.write(publico / "voz.wav", pista, sr)
     shutil.copy(publico / "voz.wav", salida / "voz.wav")
 
@@ -111,7 +137,7 @@ def main(ruta_guion: str):
     }
     (salida / "props.json").write_text(json.dumps(props, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    base = ["npx", "remotion"]
+    base = [shutil.which("npx") or "npx", "remotion"]  # en Windows es npx.cmd
     extra = ["--props", str(salida / "props.json")]
     nav = navegador()
     if nav:

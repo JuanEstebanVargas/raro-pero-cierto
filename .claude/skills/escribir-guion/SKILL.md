@@ -13,7 +13,7 @@ Salida: `guiones/<id>.json`. Ejemplo completo y válido: `guiones/2026-11-20-est
 ```json
 {
   "id": "<id>", "tema": "CUERPO", "titulo": "Tu estómago", "tituloAcento": "no se digiere",
-  "voz": "em_alex", "velocidad": 1.12,
+  "voz": "es-MX-JorgeNeural", "velocidad": 1.06, "tono": 2,
   "fuente": "<cita corta: Autor, Revista, año | Agencia, año>",
   "evidencia": "<categoría de la ficha>",
   "bloques": [ {"narracion": "<1 o 2 frases>", "escena": { ... }} ],
@@ -37,4 +37,7 @@ Salida: `guiones/<id>.json`. Ejemplo completo y válido: `guiones/2026-11-20-est
 - Escribe números como se dicen ("doscientos cuarenta y tres" no; "243" sí: la voz los lee).
 - Evita siglas que la voz lea mal; escribe "ADN" como "ADN" está bien, pero "pH" mejor como "pe hache" en la narración (en pantalla, "pH").
 - La última frase de la narración termina en "Raro, pero cierto."
+- Escribe para el oído: frases cortas, comas donde respirarías, y una pregunta retórica en el giro ("¿Y por qué no se digiere a sí mismo?"). La voz neuronal sube el tono en las preguntas y hace pausa en las comas.
+- Pausas: el script deja más silencio tras el gancho, tras una pregunta y antes del remate. Para forzar otra, añade `"pausa": 0.6` (segundos) al bloque.
+- El gancho (`titulo` + `tituloAcento`) se ve solo y grande durante los primeros 2,6 s, antes de la primera escena: tiene que entenderse sin sonido.
 - Valida con `python scripts/validar.py guion guiones/<id>.json`.

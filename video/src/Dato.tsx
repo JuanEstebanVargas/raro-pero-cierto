@@ -2,7 +2,9 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
+  Easing,
   interpolate,
+  random,
   spring,
   staticFile,
   useCurrentFrame,
@@ -11,7 +13,7 @@ import {
 } from 'remotion';
 import '@fontsource/montserrat/800.css';
 import '@fontsource/montserrat/900.css';
-import {C, FUENTE} from './marca';
+import {C, FUENTE, Tema, contorno, temaDe} from './marca';
 
 export const FPS = 30;
 
@@ -38,45 +40,123 @@ export type DatoProps = {
 };
 
 const sec = (f: number) => f / FPS;
+const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
+const GANCHO = 2.6; // segundos en que el título ocupa el protagonismo (debe leerse sin sonido)
 
-/* ---------- piezas comunes ---------- */
+/* ---------- fondo vivo ---------- */
 
-const Fondo: React.FC = () => {
+const Fondo: React.FC<{tema: Tema}> = ({tema}) => {
   const frame = useCurrentFrame();
-  const off = (frame * 0.4) % 60;
+  const ang = 160 + Math.sin(frame / 90) * 25;
+  const manchas = [0, 1, 2].map((i) => ({
+    x: 540 + Math.sin(frame / (70 + i * 23) + i * 2) * 420,
+    y: 960 + Math.cos(frame / (85 + i * 17) + i) * 700,
+    r: 520 + i * 90,
+    o: 0.55 - i * 0.12,
+  }));
+  const off = (frame * 0.6) % 72;
   return (
-    <AbsoluteFill style={{background: C.papel}}>
-      <svg width="1080" height="1920" style={{position: 'absolute', opacity: 0.35}}>
+    <AbsoluteFill style={{background: `linear-gradient(${ang}deg, ${tema.a} 0%, ${tema.b} 100%)`, overflow: 'hidden'}}>
+      {manchas.map((m, i) => (
+        <div
+          key={i}
+          style={{
+            position: 'absolute',
+            left: m.x - m.r,
+            top: m.y - m.r,
+            width: m.r * 2,
+            height: m.r * 2,
+            borderRadius: '50%',
+            background: `radial-gradient(circle, ${i === 1 ? C.blanco : tema.brillo} 0%, transparent 65%)`,
+            opacity: m.o,
+            mixBlendMode: 'soft-light',
+          }}
+        />
+      ))}
+      <svg width="1080" height="1920" style={{position: 'absolute', opacity: 0.16}}>
         <defs>
-          <pattern id="pts" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform={`translate(${off} ${off})`}>
-            <circle cx="30" cy="30" r="3" fill={C.papelOscuro} />
+          <pattern id="pts" width="72" height="72" patternUnits="userSpaceOnUse" patternTransform={`translate(${off} ${-off})`}>
+            <circle cx="36" cy="36" r="4" fill={C.blanco} />
           </pattern>
         </defs>
         <rect width="1080" height="1920" fill="url(#pts)" />
       </svg>
+      <AbsoluteFill style={{background: 'radial-gradient(ellipse at center, transparent 55%, rgba(29,26,43,0.45) 100%)'}} />
     </AbsoluteFill>
   );
 };
 
-const Cabecera: React.FC<{tema: string}> = ({tema}) => (
-  <div style={{position: 'absolute', top: 70, left: 60, right: 60, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: FUENTE}}>
-    <div style={{display: 'flex', alignItems: 'center', gap: 14}}>
-      <div style={{width: 54, height: 54, borderRadius: 27, background: C.tinta, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.amarillo, fontWeight: 900, fontSize: 34}}>?</div>
-      <div style={{fontWeight: 900, fontSize: 34, color: C.tinta, letterSpacing: 1}}>RARO PERO CIERTO</div>
-    </div>
-    <div style={{background: C.magenta, color: C.blanco, fontWeight: 900, fontSize: 28, padding: '10px 22px', borderRadius: 12, letterSpacing: 2}}>{tema.toUpperCase()}</div>
-  </div>
-);
+// Chispas que suben y titilan: dan sensación de "maravilla" sin distraer.
+const Chispas: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <AbsoluteFill style={{pointerEvents: 'none'}}>
+      {Array.from({length: 22}).map((_, i) => {
+        const x = random(`x${i}`) * 1080;
+        const vel = 0.6 + random(`v${i}`) * 1.4;
+        const y = 1920 - ((random(`y${i}`) * 1920 + frame * vel * 2) % 2100);
+        const tam = 6 + random(`t${i}`) * 14;
+        const brillo = 0.35 + 0.65 * Math.abs(Math.sin(frame / (10 + random(`b${i}`) * 20) + i));
+        const estrella = i % 3 === 0;
+        return estrella ? (
+          <svg key={i} width={tam * 3} height={tam * 3} viewBox="-10 -10 20 20" style={{position: 'absolute', left: x, top: y, opacity: brillo, transform: `rotate(${frame * 2 + i * 40}deg)`}}>
+            <path d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill={C.blanco} />
+          </svg>
+        ) : (
+          <div key={i} style={{position: 'absolute', left: x, top: y, width: tam, height: tam, borderRadius: '50%', background: C.blanco, opacity: brillo * 0.6}} />
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
 
+/* ---------- piezas comunes ---------- */
+
+const Cabecera: React.FC<{tema: string}> = ({tema}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 14, stiffness: 160}});
+  return (
+    <div style={{position: 'absolute', top: 70, left: 60, right: 60, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: FUENTE, transform: `translateY(${(1 - s) * -120}px)`}}>
+      <div style={{display: 'flex', alignItems: 'center', gap: 14}}>
+        <div style={{width: 58, height: 58, borderRadius: 29, background: C.amarillo, border: `5px solid ${C.tinta}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.tinta, fontWeight: 900, fontSize: 36, transform: `rotate(${Math.sin(frame / 12) * 10}deg)`}}>?</div>
+        <div style={{fontWeight: 900, fontSize: 34, color: C.blanco, letterSpacing: 1, ...contorno(6)}}>RARO PERO CIERTO</div>
+      </div>
+      <div style={{background: C.blanco, color: C.tinta, fontWeight: 900, fontSize: 28, padding: '10px 22px', borderRadius: 14, letterSpacing: 2, border: `5px solid ${C.tinta}`, boxShadow: `0 6px 0 ${C.tinta}`}}>{tema.toUpperCase()}</div>
+    </div>
+  );
+};
+
+// Gancho: entra palabra a palabra, grande, y a los ~2,6 s se encoge a su sitio
+// arriba para dejar paso a la escena. Funciona en silencio.
 const Titulo: React.FC<{titulo: string; acento: string; grande?: boolean}> = ({titulo, acento, grande}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const s = spring({frame, fps, config: {damping: 12, stiffness: 140}});
-  const size = grande ? 120 : 66;
+  const palabras = titulo.toUpperCase().split(' ');
+  const encoge = grande ? 0 : interpolate(frame, [GANCHO * fps, GANCHO * fps + 12], [0, 1], {...clamp, easing: Easing.inOut(Easing.cubic)});
+  const size = grande ? 128 : interpolate(encoge, [0, 1], [104, 68]);
+  // durante el gancho el título va centrado en pantalla; luego sube a su sitio
+  const top = grande ? 520 : interpolate(encoge, [0, 1], [560, 180]);
+  const nAcento = palabras.length;
+  const sa = spring({frame: frame - nAcento * 4 - 2, fps, config: {damping: 10, stiffness: 180}});
+  const barra = interpolate(frame, [nAcento * 4, nAcento * 4 + 8], [0, 1], clamp);
+  const respira = 1 + Math.sin(frame / 14) * 0.015;
   return (
-    <div style={{position: 'absolute', top: grande ? 560 : 190, left: 50, right: 50, textAlign: 'center', fontFamily: FUENTE, fontWeight: 900, lineHeight: 1.02, transform: `scale(${interpolate(s, [0, 1], [0.6, 1])})`, opacity: s}}>
-      <div style={{fontSize: size, color: C.tinta}}>{titulo.toUpperCase()}</div>
-      <div style={{display: 'inline-block', marginTop: 14, fontSize: size, color: C.tinta, background: C.amarillo, padding: '4px 22px', borderRadius: 16, transform: 'rotate(-2deg)'}}>{acento.toUpperCase()}</div>
+    <div style={{position: 'absolute', top, left: 40, right: 40, textAlign: 'center', fontFamily: FUENTE, fontWeight: 900, lineHeight: 1.02, transform: `scale(${respira})`}}>
+      <div style={{fontSize: size, color: C.blanco, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0 0.25em'}}>
+        {palabras.map((w, i) => {
+          const s = spring({frame: frame - i * 4, fps, config: {damping: 11, stiffness: 200}});
+          return (
+            <span key={i} style={{display: 'inline-block', opacity: s, transform: `translateY(${(1 - s) * 60}px) scale(${interpolate(s, [0, 1], [1.8, 1])}) rotate(${(1 - s) * (i % 2 ? 8 : -8)}deg)`, ...contorno(size * 0.12)}}>
+              {w}
+            </span>
+          );
+        })}
+      </div>
+      <div style={{position: 'relative', display: 'inline-block', marginTop: 16, transform: `rotate(-2.5deg) scale(${interpolate(sa, [0, 1], [0.3, 1])})`, opacity: sa}}>
+        <div style={{position: 'absolute', inset: 0, background: C.amarillo, borderRadius: 18, border: `6px solid ${C.tinta}`, boxShadow: `0 10px 0 ${C.tinta}`, transform: `scaleX(${barra})`, transformOrigin: 'left'}} />
+        <div style={{position: 'relative', fontSize: size, color: C.tinta, padding: '4px 26px'}}>{acento.toUpperCase()}</div>
+      </div>
     </div>
   );
 };
@@ -97,14 +177,31 @@ const Subtitulos: React.FC<{palabras: Palabra[]}> = ({palabras}) => {
   if (g.length) grupos.push(g);
   const actual = grupos.find((gr) => t >= gr[0].s - 0.05 && t < gr[gr.length - 1].e + 0.15);
   if (!actual) return null;
-  const pop = interpolate(t - actual[0].s, [0, 0.12], [0.85, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const pop = interpolate(t - actual[0].s, [0, 0.1, 0.18], [0.7, 1.08, 1], clamp);
+  // una sola palabra encendida: la última que ya empezó a sonar
+  let iActiva = -1;
+  actual.forEach((p, k) => {
+    if (t >= p.s - 0.02) iActiva = k;
+  });
   return (
-    <div style={{position: 'absolute', top: 1450, left: 40, right: 40, display: 'flex', justifyContent: 'center', fontFamily: FUENTE}}>
-      <div style={{background: C.tinta, borderRadius: 22, padding: '18px 30px', transform: `scale(${pop})`, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0 18px', maxWidth: 1000}}>
+    <div style={{position: 'absolute', top: 1440, left: 30, right: 30, display: 'flex', justifyContent: 'center', fontFamily: FUENTE}}>
+      <div style={{transform: `scale(${pop})`, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0 30px', maxWidth: 1020}}>
         {actual.map((p, i) => {
-          const activa = t >= p.s && t < p.e + 0.05;
+          const activa = i === iActiva;
+          const k = interpolate(t - p.s, [0, 0.08], [1, 1.14], clamp);
           return (
-            <span key={i} style={{fontWeight: 900, fontSize: 70, color: activa ? C.amarillo : C.blanco, textTransform: 'uppercase'}}>
+            <span
+              key={i}
+              style={{
+                display: 'inline-block',
+                fontWeight: 900,
+                fontSize: 82,
+                textTransform: 'uppercase',
+                color: activa ? C.amarillo : C.blanco,
+                transform: activa ? `scale(${k}) rotate(-2deg)` : 'none',
+                ...contorno(14),
+              }}
+            >
               {p.w.replace(/[.,;:]$/, '')}
             </span>
           );
@@ -118,86 +215,169 @@ const Progreso: React.FC = () => {
   const frame = useCurrentFrame();
   const {durationInFrames} = useVideoConfig();
   return (
-    <div style={{position: 'absolute', bottom: 0, left: 0, height: 14, width: `${(frame / durationInFrames) * 100}%`, background: C.magenta}} />
+    <div style={{position: 'absolute', bottom: 0, left: 0, right: 0, height: 18, background: 'rgba(29,26,43,0.5)'}}>
+      <div style={{height: '100%', width: `${(frame / durationInFrames) * 100}%`, background: C.amarillo, borderRight: `6px solid ${C.tinta}`}} />
+    </div>
+  );
+};
+
+// Barrido diagonal entre escenas: dos franjas (amarilla y blanca) cruzan la
+// pantalla en 10 fotogramas y tapan el corte.
+const Barrido: React.FC<{tema: Tema}> = ({tema}) => {
+  const frame = useCurrentFrame();
+  const franja = (retraso: number, color: string, ancho: number) => {
+    const x = interpolate(frame - retraso, [0, 10], [-1500, 1700], {...clamp, easing: Easing.inOut(Easing.quad)});
+    return <div style={{position: 'absolute', top: -400, left: x, width: ancho, height: 2800, background: color, transform: 'rotate(14deg)', borderLeft: `10px solid ${C.tinta}`, borderRight: `10px solid ${C.tinta}`}} />;
+  };
+  return (
+    <AbsoluteFill style={{overflow: 'hidden', pointerEvents: 'none'}}>
+      {franja(0, C.amarillo, 260)}
+      {franja(2, tema.brillo, 140)}
+    </AbsoluteFill>
   );
 };
 
 /* ---------- escenas ---------- */
 
-const Entrada: React.FC<{children: React.ReactNode}> = ({children}) => {
+// Entrada y salida de cada escena; la variante cambia con el índice para que
+// ningún corte se sienta igual al anterior.
+const Entrada: React.FC<{children: React.ReactNode; i: number; dur: number}> = ({children, i, dur}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const s = spring({frame, fps, config: {damping: 11, stiffness: 120}});
-  const flota = Math.sin(frame / 18) * 10;
+  const s = spring({frame, fps, config: {damping: 12, stiffness: 130}});
+  const sal = interpolate(frame, [dur - 8, dur], [0, 1], {...clamp, easing: Easing.in(Easing.cubic)});
+  const v = i % 3;
+  const dx = v === 0 ? (1 - s) * 700 : v === 2 ? (1 - s) * -700 : 0;
+  const dy = v === 1 ? (1 - s) * 500 : 0;
+  const rot = v === 0 ? (1 - s) * 18 : v === 2 ? (1 - s) * -18 : 0;
+  const esc = v === 1 ? interpolate(s, [0, 1], [0.3, 1]) : 1;
+  const flota = Math.sin(frame / 18) * 12;
   return (
-    <div style={{position: 'absolute', top: 470, left: 0, right: 0, height: 940, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `translateY(${flota}px) scale(${interpolate(s, [0, 1], [0.4, 1])})`, opacity: s}}>
+    <div
+      style={{
+        position: 'absolute',
+        top: 470,
+        left: 0,
+        right: 0,
+        height: 940,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: Math.min(1, s * 1.5) * (1 - sal),
+        transform: `translate(${dx + sal * (v === 2 ? 600 : -600)}px, ${dy + flota}px) rotate(${rot + sal * -10}deg) scale(${esc * (1 - sal * 0.3)})`,
+      }}
+    >
       {children}
     </div>
   );
 };
 
-const EscenaSvg: React.FC<{svg: string; etiqueta?: string}> = ({svg, etiqueta}) => (
-  <Entrada>
-    <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24}}>
-      {etiqueta ? (
-        <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: 64, color: C.tinta, textAlign: 'center', maxWidth: 960}}>{etiqueta.toUpperCase()}</div>
-      ) : null}
-      <div style={{width: 820, height: 820}} dangerouslySetInnerHTML={{__html: svg.replace('<svg', '<svg width="820" height="820"')}} />
-    </div>
-  </Entrada>
+const Rotulo: React.FC<{texto: string; size?: number}> = ({texto, size = 62}) => (
+  <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: size, color: C.blanco, textAlign: 'center', maxWidth: 980, lineHeight: 1.05, ...contorno(size * 0.14)}}>{texto.toUpperCase()}</div>
 );
 
-const EscenaNumero: React.FC<{valor: number; decimales?: number; unidad?: string; etiqueta: string}> = ({valor, decimales = 0, unidad, etiqueta}) => {
+// Ilustración sobre tarjeta blanca con efecto Ken Burns (zoom lento + paneo).
+const EscenaSvg: React.FC<{svg: string; etiqueta?: string; i: number; dur: number}> = ({svg, etiqueta, i, dur}) => {
   const frame = useCurrentFrame();
-  const v = interpolate(frame, [0, 30], [0, valor], {extrapolateRight: 'clamp', easing: (x) => 1 - Math.pow(1 - x, 3)});
+  const p = interpolate(frame, [0, dur], [0, 1], clamp);
+  const zoom = interpolate(p, [0, 1], [1.0, 1.18]);
+  const dir = i % 2 ? 1 : -1;
+  const panX = interpolate(p, [0, 1], [-24 * dir, 24 * dir]);
+  const panY = interpolate(p, [0, 1], [16, -16]);
   return (
-    <Entrada>
-      <div style={{textAlign: 'center', fontFamily: FUENTE}}>
-        <div style={{fontWeight: 900, fontSize: 260, color: C.magenta, lineHeight: 1}}>
-          {v.toLocaleString('es', {minimumFractionDigits: decimales, maximumFractionDigits: decimales})}
-          {unidad ? <span style={{fontSize: 110, color: C.tinta}}> {unidad}</span> : null}
+    <Entrada i={i} dur={dur}>
+      <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 28}}>
+        {etiqueta ? <Rotulo texto={etiqueta} /> : null}
+        <div style={{width: 760, height: 760, borderRadius: 56, background: C.blanco, border: `10px solid ${C.tinta}`, boxShadow: `0 18px 0 ${C.tinta}`, overflow: 'hidden', transform: `rotate(${dir * 1.5}deg)`}}>
+          <div
+            style={{width: 760, height: 760, transform: `translate(${panX}px, ${panY}px) scale(${zoom})`}}
+            dangerouslySetInnerHTML={{__html: svg.replace('<svg', '<svg width="760" height="760"')}}
+          />
         </div>
-        <div style={{marginTop: 30, fontWeight: 900, fontSize: 64, color: C.tinta, maxWidth: 940}}>{etiqueta.toUpperCase()}</div>
       </div>
     </Entrada>
   );
 };
 
-const EscenaComparacion: React.FC<{a: {nombre: string; valor: number; texto: string}; b: {nombre: string; valor: number; texto: string}}> = ({a, b}) => {
+// Rayos que giran detrás de cifras y del sello final.
+const Rayos: React.FC<{color?: string; size?: number; opacidad?: number}> = ({color = C.blanco, size = 1100, opacidad = 0.22}) => {
+  const frame = useCurrentFrame();
+  return (
+    <svg width={size} height={size} viewBox="-100 -100 200 200" style={{position: 'absolute', opacity: opacidad, transform: `rotate(${frame * 0.8}deg)`}}>
+      {Array.from({length: 16}).map((_, k) => {
+        const a = (k / 16) * Math.PI * 2;
+        const b = a + Math.PI / 32;
+        return <path key={k} d={`M0 0 L${Math.cos(a) * 100} ${Math.sin(a) * 100} L${Math.cos(b) * 100} ${Math.sin(b) * 100} Z`} fill={color} />;
+      })}
+    </svg>
+  );
+};
+
+const EscenaNumero: React.FC<{valor: number; decimales?: number; unidad?: string; etiqueta: string; i: number; dur: number}> = ({valor, decimales = 0, unidad, etiqueta, i, dur}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const v = interpolate(frame, [4, 34], [0, valor], {...clamp, easing: Easing.out(Easing.cubic)});
+  const golpe = spring({frame: frame - 34, fps, config: {damping: 7, stiffness: 220}});
+  const k = 1 + Math.sin(golpe * Math.PI) * 0.12;
+  return (
+    <Entrada i={i} dur={dur}>
+      <Rayos />
+      <div style={{textAlign: 'center', fontFamily: FUENTE, position: 'relative'}}>
+        <div style={{fontWeight: 900, fontSize: 280, color: C.amarillo, lineHeight: 1, transform: `scale(${k})`, ...contorno(22)}}>
+          {v.toLocaleString('es', {minimumFractionDigits: decimales, maximumFractionDigits: decimales})}
+          {unidad ? <span style={{fontSize: 120, color: C.blanco, ...contorno(14)}}> {unidad}</span> : null}
+        </div>
+        <div style={{marginTop: 40}}>
+          <Rotulo texto={etiqueta} size={64} />
+        </div>
+      </div>
+    </Entrada>
+  );
+};
+
+const EscenaComparacion: React.FC<{a: {nombre: string; valor: number; texto: string}; b: {nombre: string; valor: number; texto: string}; i: number; dur: number}> = ({a, b, i, dur}) => {
   const frame = useCurrentFrame();
   const max = Math.max(a.valor, b.valor) || 1;
-  const crece = interpolate(frame, [8, 38], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
-  const barra = (x: typeof a, color: string) => (
-    <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', width: 400}}>
-      <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: 56, color: C.tinta, marginBottom: 16}}>{x.texto}</div>
-      <div style={{height: 600, display: 'flex', alignItems: 'flex-end'}}>
-        <div style={{width: 240, height: 600 * (x.valor / max) * crece, background: color, borderRadius: '24px 24px 0 0', border: `6px solid ${C.tinta}`}} />
+  const crece = (retraso: number) => interpolate(frame, [8 + retraso, 38 + retraso], [0, 1], {...clamp, easing: Easing.out(Easing.back(1.6))});
+  const barra = (x: typeof a, color: string, retraso: number) => {
+    const c = crece(retraso);
+    return (
+      <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', width: 420}}>
+        <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: 72, color: C.blanco, marginBottom: 18, opacity: Math.min(1, c * 2), ...contorno(10)}}>{x.texto}</div>
+        <div style={{height: 580, display: 'flex', alignItems: 'flex-end'}}>
+          <div style={{width: 250, height: Math.max(0, 580 * (x.valor / max) * c), background: `linear-gradient(180deg, ${C.blanco} 0%, ${color} 22%)`, borderRadius: '28px 28px 0 0', border: `8px solid ${C.tinta}`, boxShadow: `10px 0 0 ${C.tinta}`}} />
+        </div>
+        <div style={{marginTop: 20}}>
+          <Rotulo texto={x.nombre} size={52} />
+        </div>
       </div>
-      <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: 50, color: C.tinta, marginTop: 18, textAlign: 'center'}}>{x.nombre.toUpperCase()}</div>
-    </div>
-  );
+    );
+  };
   return (
-    <Entrada>
+    <Entrada i={i} dur={dur}>
       <div style={{display: 'flex', gap: 40, alignItems: 'flex-end'}}>
-        {barra(a, C.turquesa)}
-        {barra(b, C.magenta)}
+        {barra(a, C.turquesa, 0)}
+        {barra(b, C.amarillo, 8)}
       </div>
     </Entrada>
   );
 };
 
-const EscenaLista: React.FC<{titulo: string; items: string[]}> = ({titulo, items}) => {
+const EscenaLista: React.FC<{titulo: string; items: string[]; i: number; dur: number}> = ({titulo, items, i, dur}) => {
   const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
   return (
-    <Entrada>
-      <div style={{fontFamily: FUENTE, width: 920}}>
-        <div style={{fontWeight: 900, fontSize: 66, color: C.tinta, marginBottom: 30}}>{titulo.toUpperCase()}</div>
-        {items.map((it, i) => {
-          const o = interpolate(frame, [i * 12, i * 12 + 10], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+    <Entrada i={i} dur={dur}>
+      <div style={{fontFamily: FUENTE, width: 940}}>
+        <div style={{marginBottom: 34, textAlign: 'left'}}>
+          <Rotulo texto={titulo} size={66} />
+        </div>
+        {items.map((it, k) => {
+          const s = spring({frame: frame - 6 - k * 10, fps, config: {damping: 12, stiffness: 170}});
           return (
-            <div key={i} style={{opacity: o, transform: `translateX(${(1 - o) * -60}px)`, display: 'flex', alignItems: 'center', gap: 24, marginBottom: 24}}>
-              <div style={{width: 76, height: 76, borderRadius: 38, background: C.amarillo, border: `5px solid ${C.tinta}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 40, color: C.tinta}}>{i + 1}</div>
-              <div style={{fontWeight: 800, fontSize: 54, color: C.tinta}}>{it}</div>
+            <div key={k} style={{opacity: s, transform: `translateX(${(1 - s) * -120}px) scale(${interpolate(s, [0, 1], [0.8, 1])})`, display: 'flex', alignItems: 'center', gap: 24, marginBottom: 22, background: C.blanco, border: `7px solid ${C.tinta}`, boxShadow: `0 10px 0 ${C.tinta}`, borderRadius: 30, padding: '14px 22px'}}>
+              <div style={{flex: 'none', width: 78, height: 78, borderRadius: 39, background: C.amarillo, border: `6px solid ${C.tinta}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 42, color: C.tinta, transform: `rotate(${(1 - s) * -180}deg)`}}>{k + 1}</div>
+              <div style={{fontWeight: 900, fontSize: 52, color: C.tinta, lineHeight: 1.05}}>{it}</div>
             </div>
           );
         })}
@@ -206,35 +386,61 @@ const EscenaLista: React.FC<{titulo: string; items: string[]}> = ({titulo, items
   );
 };
 
-const EscenaCierre: React.FC<{fuente: string; evidencia: string}> = ({fuente, evidencia}) => {
+const Confeti: React.FC<{tema: Tema}> = ({tema}) => {
   const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const golpe = spring({frame, fps, config: {damping: 8, stiffness: 200}});
+  const colores = [C.amarillo, C.blanco, tema.brillo, C.turquesa, C.magenta];
   return (
-    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: FUENTE}}>
-      <div style={{transform: `rotate(-8deg) scale(${interpolate(golpe, [0, 1], [2.4, 1])})`, opacity: golpe, border: `14px solid ${C.magenta}`, borderRadius: 30, padding: '30px 50px', color: C.magenta, fontWeight: 900, fontSize: 120, textAlign: 'center', lineHeight: 1}}>
-        RARO<br />PERO<br />CIERTO
-      </div>
-      <div style={{marginTop: 70, background: C.tinta, color: C.blanco, borderRadius: 18, padding: '16px 28px', fontWeight: 800, fontSize: 34, maxWidth: 940, textAlign: 'center'}}>
-        {evidencia.toUpperCase()} · {fuente}
-      </div>
-      <div style={{marginTop: 40, fontWeight: 900, fontSize: 46, color: C.tinta}}>UN DATO RARO CADA DÍA</div>
+    <AbsoluteFill style={{pointerEvents: 'none'}}>
+      {Array.from({length: 46}).map((_, k) => {
+        const ang = random(`ca${k}`) * Math.PI * 2;
+        const vel = 18 + random(`cv${k}`) * 26;
+        const t = frame;
+        const x = 540 + Math.cos(ang) * vel * t * 0.9;
+        const y = 900 + Math.sin(ang) * vel * t * 0.9 + 0.9 * t * t;
+        const o = interpolate(frame, [0, 4, 40, 55], [0, 1, 1, 0], clamp);
+        return <div key={k} style={{position: 'absolute', left: x, top: y, width: 22, height: 12 + (k % 3) * 8, background: colores[k % colores.length], border: `3px solid ${C.tinta}`, borderRadius: 4, opacity: o, transform: `rotate(${t * (8 + k)}deg)`}} />;
+      })}
     </AbsoluteFill>
   );
 };
 
-const RenderEscena: React.FC<{e: Escena; p: DatoProps}> = ({e, p}) => {
+const EscenaCierre: React.FC<{fuente: string; evidencia: string; tema: Tema}> = ({fuente, evidencia, tema}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const golpe = spring({frame, fps, config: {damping: 8, stiffness: 200}});
+  // pequeño temblor de cámara en el impacto del sello
+  const temblor = interpolate(frame, [6, 16], [1, 0], clamp);
+  const sx = Math.sin(frame * 2.7) * 14 * temblor;
+  const sy = Math.cos(frame * 3.1) * 14 * temblor;
+  const info = spring({frame: frame - 14, fps, config: {damping: 14, stiffness: 140}});
+  return (
+    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: FUENTE, transform: `translate(${sx}px, ${sy}px)`}}>
+      <Rayos size={1500} opacidad={0.25 * golpe} />
+      <div style={{position: 'relative', transform: `rotate(-8deg) scale(${interpolate(golpe, [0, 1], [2.6, 1])})`, opacity: golpe, background: C.blanco, border: `16px solid ${C.tinta}`, boxShadow: `0 20px 0 ${C.tinta}`, borderRadius: 36, padding: '34px 56px', color: tema.a, fontWeight: 900, fontSize: 128, textAlign: 'center', lineHeight: 1}}>
+        RARO<br />PERO<br />
+        <span style={{color: C.tinta, background: C.amarillo, padding: '0 14px', borderRadius: 14}}>CIERTO</span>
+      </div>
+      <div style={{position: 'relative', marginTop: 80, opacity: info, transform: `translateY(${(1 - info) * 60}px)`, background: C.tinta, color: C.blanco, borderRadius: 20, padding: '18px 30px', fontWeight: 800, fontSize: 34, maxWidth: 940, textAlign: 'center'}}>
+        {evidencia.toUpperCase()} · {fuente}
+      </div>
+      <div style={{position: 'relative', marginTop: 40, opacity: info, fontWeight: 900, fontSize: 52, color: C.blanco, ...contorno(8)}}>UN DATO RARO CADA DÍA</div>
+      <Confeti tema={tema} />
+    </AbsoluteFill>
+  );
+};
+
+const RenderEscena: React.FC<{e: Escena; p: DatoProps; i: number; dur: number; tema: Tema}> = ({e, p, i, dur, tema}) => {
   switch (e.tipo) {
     case 'svg':
-      return <EscenaSvg svg={e.svg} etiqueta={e.etiqueta} />;
+      return <EscenaSvg svg={e.svg} etiqueta={e.etiqueta} i={i} dur={dur} />;
     case 'numero':
-      return <EscenaNumero valor={e.valor} decimales={e.decimales} unidad={e.unidad} etiqueta={e.etiqueta} />;
+      return <EscenaNumero valor={e.valor} decimales={e.decimales} unidad={e.unidad} etiqueta={e.etiqueta} i={i} dur={dur} />;
     case 'comparacion':
-      return <EscenaComparacion a={e.a} b={e.b} />;
+      return <EscenaComparacion a={e.a} b={e.b} i={i} dur={dur} />;
     case 'lista':
-      return <EscenaLista titulo={e.titulo} items={e.items} />;
+      return <EscenaLista titulo={e.titulo} items={e.items} i={i} dur={dur} />;
     case 'cierre':
-      return <EscenaCierre fuente={p.fuente} evidencia={p.evidencia} />;
+      return <EscenaCierre fuente={p.fuente} evidencia={p.evidencia} tema={tema} />;
   }
 };
 
@@ -243,17 +449,30 @@ const RenderEscena: React.FC<{e: Escena; p: DatoProps}> = ({e, p}) => {
 export const Dato: React.FC<DatoProps> = (p) => {
   const frame = useCurrentFrame();
   const t = sec(frame);
+  const tema = temaDe(p.tema);
   const enCierre = p.escenas.some((e) => e.tipo === 'cierre' && t >= e.inicio);
   return (
     <AbsoluteFill>
-      <Fondo />
+      <Fondo tema={tema} />
+      <Chispas />
       <Cabecera tema={p.tema} />
-      {!enCierre ? <Titulo titulo={p.titulo} acento={p.tituloAcento} /> : null}
-      {p.escenas.map((e, i) => (
-        <Sequence key={i} from={Math.round(e.inicio * FPS)} durationInFrames={Math.max(1, Math.round((e.fin - e.inicio) * FPS))}>
-          <RenderEscena e={e} p={p} />
+      {p.escenas.map((e, i) => {
+        const desde = Math.round(e.inicio * FPS);
+        const dur = Math.max(1, Math.round((e.fin - e.inicio) * FPS));
+        // mientras el gancho es protagonista, la primera escena espera a que el título se encoja
+        const retraso = i === 0 ? Math.max(0, Math.round(GANCHO * FPS) - desde) : 0;
+        return (
+          <Sequence key={i} from={desde + retraso} durationInFrames={Math.max(1, dur - retraso)}>
+            <RenderEscena e={e} p={p} i={i} dur={Math.max(1, dur - retraso)} tema={tema} />
+          </Sequence>
+        );
+      })}
+      {p.escenas.slice(1).map((e, i) => (
+        <Sequence key={`b${i}`} from={Math.max(0, Math.round(e.inicio * FPS) - 5)} durationInFrames={16}>
+          <Barrido tema={tema} />
         </Sequence>
       ))}
+      {!enCierre ? <Titulo titulo={p.titulo} acento={p.tituloAcento} /> : null}
       {!enCierre ? <Subtitulos palabras={p.palabras} /> : null}
       <Progreso />
       <Audio src={staticFile(p.audio)} />
@@ -264,9 +483,11 @@ export const Dato: React.FC<DatoProps> = (p) => {
 
 export const Portada: React.FC<DatoProps> = (p) => (
   <AbsoluteFill>
-    <Fondo />
+    <Fondo tema={temaDe(p.tema)} />
     <Cabecera tema={p.tema} />
-    <Titulo titulo={p.titulo} acento={p.tituloAcento} grande />
+    <Sequence from={-60}>
+      <Titulo titulo={p.titulo} acento={p.tituloAcento} grande />
+    </Sequence>
   </AbsoluteFill>
 );
 
