@@ -25,6 +25,7 @@ En el repositorio → Settings → Secrets and variables → Actions → **New r
 | --- | --- |
 | `IG_TOKEN` | el token del paso 2 |
 | `IG_USER_ID` | el ID de la cuenta del paso 2 |
+| `CLAUDE_CODE_OAUTH_TOKEN` | token de Claude Code para producir los videos solos (ver paso 5) |
 | `GH_PAT` (opcional, recomendado) | token de GitHub "fine-grained" con acceso solo a este repositorio y permiso **Secrets: Read and write**; sirve para renovar el token de Instagram solo |
 
 Y en Settings → Actions → General → Workflow permissions: **Read and write permissions**.
@@ -32,3 +33,22 @@ Y en Settings → Actions → General → Workflow permissions: **Read and write
 ## 4. Probar
 
 Actions → **Publicar reel del día** → Run workflow → `solo_probar = 1`. Debe decir qué video publicaría. Luego ejecútalo con `0` para la primera publicación real.
+
+## 5. Producción automática con Claude Code
+
+El flujo **Producir reel del día** ejecuta la skill `dato-diario` cada mañana con tu suscripción Claude Pro (sin API de pago).
+
+1. En tu computador, con Claude Code instalado, ejecuta `claude setup-token` e inicia sesión con tu cuenta de Claude.
+2. Copia el token que imprime (dura un año) y guárdalo como secreto `CLAUDE_CODE_OAUTH_TOKEN` (paso 3).
+3. Actions → **Producir reel del día** → Run workflow. En unos 20 a 40 minutos debe aparecer un video nuevo en `salida/`.
+
+Cada producción gasta cupo de Claude Pro. Si se agota, ese día no se produce y llega una alerta; al día siguiente se reintenta solo.
+
+## 6. Alertas
+
+Cuando algo falla, el sistema abre una issue con la etiqueta `alerta` en el repositorio y GitHub te avisa por correo (revisa que tengas activadas las notificaciones de este repositorio: botón **Watch** → **All activity** o **Custom → Issues**). La issue se cierra sola cuando el problema se resuelve. Alertas posibles:
+
+- **La cuenta lleva más de un día sin publicar** (revisión cada 6 h).
+- **Falló la producción del reel** / **falta configurar la producción automática**.
+- **Falló la publicación del reel** / **hoy no hubo reel**.
+- **Instagram no entrega las métricas**: el token no tiene el permiso de estadísticas. Genera uno nuevo en el paso 2 marcando `instagram_business_manage_insights` y reemplaza `IG_TOKEN`.

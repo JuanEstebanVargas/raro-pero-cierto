@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  issues: write
 concurrency: metricas
 jobs:
   metricas:
@@ -12,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Descargar métricas
+        id: metricas
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
         run: python3 scripts/metricas.py
@@ -24,3 +26,27 @@ jobs:
           git commit -m "Métricas actualizadas"
           for i in 1 2 3 4; do git pull --rebase -q && git push && exit 0; sleep $((i*10)); done
           exit 1
+      - name: Avisar si Instagram no entrega métricas
+        if: steps.metricas.outputs.errores == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo 'La API rechazó la consulta de estadísticas. Lo más probable es que el token `IG_TOKEN` no tenga el permiso `instagram_business_manage_insights` (o `instagram_manage_insights` con Facebook Login). Genera un token nuevo marcando ese permiso (ver CONFIGURAR-INSTAGRAM.md). Los hitos vacíos se vuelven a pedir solos cuando el permiso esté.'
+            echo
+            echo 'Respuesta de la API:'
+            echo '```'
+            cat "$RUNNER_TEMP/errores_metricas.txt"
+            echo
+            echo '```'
+          } > "$RUNNER_TEMP/cuerpo.md"
+          python3 scripts/vigia.py alerta "Alerta: Instagram no entrega las métricas" "$(cat "$RUNNER_TEMP/cuerpo.md")"
+      - name: Cerrar alerta de métricas
+        if: steps.metricas.outputs.errores != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 scripts/vigia.py cerrar "Alerta: Instagram no entrega las métricas" "Las métricas vuelven a llegar."
