@@ -23,6 +23,13 @@ Cuenta de Instagram que publica **un dato curioso verificado al día** en un ree
 8. Registrar en `ideas/publicados.json`, actualizar estado a `producida`, commit y push a `main`.
 9. GitHub Actions publica a las 18:00 de Bogotá (`.github/workflows/publicar.yml`), descarga métricas cada 6 h y renueva el token de Instagram cada 15 días.
 
+## Automatización y resiliencia (GitHub Actions)
+
+- `producir.yml` — 06:23 Bogotá ejecuta `dato-diario` con Claude Code si hay menos de 3 videos en cola; respaldo a las 12:23 si hoy no hay nada listo. Necesita el secreto `CLAUDE_CODE_OAUTH_TOKEN`.
+- `publicar.yml` — arranca a las 16:41 y espera hasta las 18:00 (GitHub retrasa los cron); respaldos a las 18:13, 19:13 y 21:13. Máximo un reel por día. Reintenta errores transitorios de la API y videos rechazados. Si la cola está vacía, lanza la producción.
+- `vigia.yml` — cada 6 h; abre una issue `alerta` si pasan más de 30 h sin publicar y la cierra al volver a publicar.
+- `scripts/vigia.py estado` muestra la cola; `scripts/vigia.py` también abre y cierra las alertas.
+
 ## Archivos
 
 - `marca/guia-de-estilo.md` — tono, paleta, reglas visuales.

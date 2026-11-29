@@ -1,0 +1,116 @@
+name: Producir reel del día
+# Ejecuta la skill dato-diario con Claude Code (suscripción Claude Pro, sin API de pago)
+# y deja en la cola un video aprobado. Requiere el secreto CLAUDE_CODE_OAUTH_TOKEN
+# (se obtiene con `claude setup-token`; ver CONFIGURAR-INSTAGRAM.md).
+on:
+  schedule:
+    - cron: "23 11 * * *"   # 06:23 Bogotá: producción diaria (mantiene hasta 3 videos en cola)
+    - cron: "23 17 * * *"   # 12:23 Bogotá: respaldo, solo si hoy no hay nada listo para publicar
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: "1 = producir aunque la cola esté llena"
+        default: "0"
+permissions:
+  contents: write
+  issues: write
+  id-token: write
+concurrency:
+  group: producir
+  cancel-in-progress: false
+jobs:
+  producir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: ¿Hace falta producir?
+        id: cola
+        run: |
+          if [ "${{ github.event.inputs.forzar }}" = "1" ]; then echo "produccion=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ github.event.schedule }}" = "23 17 * * *" ]; then MODO=respaldo; else MODO=diario; fi
+          python3 scripts/vigia.py necesita-produccion "$MODO"
+
+      - name: Comprobar secreto de Claude
+        id: secreto
+        if: steps.cola.outputs.produccion == '1'
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            python3 scripts/vigia.py alerta "Alerta: falta configurar la producción automática" \
+              "Falta el secreto \`CLAUDE_CODE_OAUTH_TOKEN\`, así que nadie genera videos nuevos. Créalo con \`claude setup-token\` y guárdalo en Settings → Secrets → Actions (ver CONFIGURAR-INSTAGRAM.md)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.cola.outputs.produccion == '1'
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: video/package-lock.json
+
+      - uses: actions/setup-python@v5
+        if: steps.cola.outputs.produccion == '1'
+        with:
+          python-version: "3.12"
+
+      - name: Caché de modelos de voz
+        if: steps.cola.outputs.produccion == '1'
+        uses: actions/cache@v4
+        with:
+          path: modelos
+          key: kokoro-v1.0
+
+      - name: Preparar entorno
+        if: steps.cola.outputs.produccion == '1'
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          bash scripts/preparar.sh
+          git config user.name "raro-pero-cierto-bot"
+          git config user.email "actions@users.noreply.github.com"
+          echo "ANTES=$(git ls-tree -d --name-only HEAD salida/ | wc -l)" >> "$GITHUB_ENV"
+
+      - name: Producir con Claude Code (skill dato-diario)
+        if: steps.cola.outputs.produccion == '1'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Ejecuta la skill `dato-diario` de principio a fin, sin pedir confirmación: es la
+            ejecución programada diaria y nadie va a responder preguntas.
+            El entorno ya está preparado (scripts/preparar.sh ya corrió; activa .venv con `. .venv/bin/activate`).
+            Respeta todas las reglas de CLAUDE.md. Trabaja en la rama main: al terminar haz commit
+            y `git push origin main` (si el push falla por cambios remotos, haz `git pull --rebase` y repite).
+            Si no consigues un video APROBADO por el control de calidad, no hagas commit del video
+            y termina explicando por qué.
+          claude_args: >-
+            --max-turns 150
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill,TodoWrite"
+
+      - name: Comprobar que hay video nuevo
+        if: steps.cola.outputs.produccion == '1'
+        run: |
+          git fetch -q origin main
+          DESPUES=$(git ls-tree -d --name-only origin/main salida/ | wc -l)
+          echo "Videos en main: antes $ANTES, después $DESPUES"
+          if [ "$DESPUES" -le "$ANTES" ]; then
+            echo "::error::La producción terminó sin dejar un video nuevo en salida/"
+            exit 1
+          fi
+          python3 scripts/vigia.py cerrar "Alerta: falló la producción del reel" "La producción volvió a funcionar."
+          python3 scripts/vigia.py cerrar "Alerta: falta configurar la producción automática" "La producción ya está configurada."
+
+      - name: Avisar del fallo
+        if: failure() && steps.secreto.outcome != 'failure'
+        run: |
+          python3 scripts/vigia.py alerta "Alerta: falló la producción del reel" \
+            "La ejecución programada de **Producir reel del día** no dejó un video nuevo en la cola. Revisa el registro de la ejecución. Causas habituales: cupo de Claude agotado, token \`CLAUDE_CODE_OAUTH_TOKEN\` vencido, o el control de calidad rechazó el video dos veces. Mañana se vuelve a intentar sola; también puedes lanzarla a mano desde Actions."

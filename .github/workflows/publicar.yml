@@ -1,36 +1,89 @@
 name: Publicar reel del día
+# GitHub retrasa los flujos programados (a las horas en punto, a veces más de 1 h), así que:
+# - la ejecución principal arranca a las 16:41 de Bogotá y espera dentro del job hasta las 18:00;
+# - tres ejecuciones de respaldo (18:13, 19:13 y 21:13) publican si la principal no lo hizo.
+# publicar.py publica como máximo un reel por día, así que los respaldos nunca duplican.
 on:
   schedule:
-    - cron: "0 23 * * *"   # 18:00 en Bogotá (UTC-5)
+    - cron: "41 21 * * *"   # 16:41 Bogotá: principal, espera hasta las 18:00
+    - cron: "13 23 * * *"   # 18:13 Bogotá: respaldo
+    - cron: "13 0 * * *"    # 19:13 Bogotá: respaldo
+    - cron: "13 2 * * *"    # 21:13 Bogotá: último respaldo
   workflow_dispatch:
     inputs:
       solo_probar:
         description: "1 = no publica, solo muestra qué publicaría"
         default: "0"
+      forzar:
+        description: "1 = publica aunque hoy ya se haya publicado otro reel"
+        default: "0"
 permissions:
   contents: write
-concurrency: publicar
+  issues: write
+  actions: write
+concurrency:
+  group: publicar
+  cancel-in-progress: false
 jobs:
   publicar:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Esperar a las 18:00 de Bogotá
+        if: github.event_name == 'schedule'
+        run: |
+          python3 scripts/vigia.py esperar-hora
+          # durante la espera pudo llegar un video nuevo o un NO_PUBLICAR
+          git pull -q --rebase origin main
+
       - name: Publicar en Instagram
+        id: publicar
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID || vars.IG_USER_ID }}
-          REPO: ${{ github.repository }}
-          RAMA: ${{ github.ref_name }}
+          RAMA: main
           SOLO_PROBAR: ${{ github.event.inputs.solo_probar == '1' && '1' || '' }}
+          FORZAR: ${{ github.event.inputs.forzar == '1' && '1' || '' }}
         run: python3 scripts/publicar.py
+
       - name: Guardar registro de publicación
+        # se ejecuta aunque la publicación falle a medias: si hay publicado.json hay que subirlo,
+        # o el siguiente intento volvería a publicar el mismo video
+        if: always()
         run: |
           git config user.name "raro-pero-cierto-bot"
           git config user.email "actions@users.noreply.github.com"
           git add salida/*/publicado.json || true
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publicado reel del día"
-          # reintenta por si el flujo de métricas subió algo al mismo tiempo;
-          # si este registro se pierde, mañana se volvería a publicar el mismo video
-          for i in 1 2 3 4; do git pull --rebase -q && git push && exit 0; sleep $((i*10)); done
+          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push origin HEAD:main && exit 0; sleep $((i*10)); done
           exit 1
+
+      - name: Cola vacía, pedir producción urgente
+        if: steps.publicar.outputs.resultado == 'cola_vacia'
+        run: |
+          echo "::warning::No había ningún reel listo para hoy; se lanza la producción. Un respaldo posterior lo publicará."
+          gh workflow run producir.yml --repo "$REPO" --ref main -f forzar=0 || true
+          if [ "${{ github.event.schedule }}" = "13 2 * * *" ]; then
+            python3 scripts/vigia.py alerta "Alerta: hoy no hubo reel" \
+              "Llegó el último intento del día (21:13 de Bogotá) y no había ningún video aprobado en la cola. Se lanzó la producción; mañana se publicará lo que deje."
+          fi
+
+      - name: Cerrar alertas de publicación
+        if: steps.publicar.outputs.resultado == 'publicado'
+        run: |
+          python3 scripts/vigia.py cerrar "Alerta: falló la publicación del reel" "Se publicó correctamente."
+
+      - name: Avisar del fallo
+        if: failure()
+        run: |
+          python3 scripts/vigia.py alerta "Alerta: falló la publicación del reel" \
+            "**Publicar reel del día** falló. Si quedan respaldos hoy (18:13, 19:13 o 21:13 de Bogotá) se reintentará solo. Causas habituales: token de Instagram vencido o sin permisos, o Instagram rechazó el video. Revisa el registro de la ejecución."
